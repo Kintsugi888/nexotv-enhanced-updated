@@ -501,12 +501,15 @@ export class M3UEPGAddon {
             : null;
     }
 
-    /** Resolve a Stalker channel's playable URL on demand (create_link). */
+    /** Stremio behavior hints for Stalker streams, incl. MAG200 proxy headers. */     
+    private stalkerBehaviorHints(creds: any) {         
+       
+        if (!creds) return { notWebReady: true };         return {             notWebReady: true,             proxyHeaders: {                 request: {                     'User-Agent': 'Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 4 rev: 2721 Safari/533.3',                     'X-User-Agent': 'Model: MAG250; Link: WiFi',                     Referer: `${String(creds.url).replace(/\/$/, '')}/c/`,                     Cookie: `mac=${creds.mac}; stb_lang=en; timezone=Europe/London`,                 },             },         };     }      /** Resolve a Stalker channel's playable URL on demand (create_link). */
     private async stalkerStream(item: any) {
         const creds = this.stalkerCredsFor(item);
         if (!creds) return [];
         const url = await stalkerProvider.resolveLink(creds, item.stalkerCmd).catch(() => null);
-        return url ? [{ url, title: item.source?.name || item.name, behaviorHints: { notWebReady: true } }] : [];
+        return url ? [{ url, title: item.source?.name || item.name, behaviorHints: this.stalkerBehaviorHints(creds) }] : [];
     }
 
     /** Resolve a Stalker movie's playable URL on demand (create_link, type=vod). */
@@ -517,8 +520,8 @@ export class M3UEPGAddon {
     }
 
     private async stalkerVodStream(item: any) {
-        const url = await this.resolveStalkerVod(item);
-        return url ? [{ url, title: item.source?.name || item.name, behaviorHints: { notWebReady: true } }] : [];
+        const creds = this.stalkerCredsFor(item); const url = await this.resolveStalkerVod(item);
+        return url ? [{ url, title: item.source?.name || item.name, behaviorHints: this.stalkerBehaviorHints(creds) }] : [];
     }
 
     /** Resolve a Stalker series episode (re-fetch seasons to get the season cmd). */
@@ -534,7 +537,7 @@ export class M3UEPGAddon {
         const se = seasons.find((s: any) => s.season === season);
         if (!se) return [];
         const url = await stalkerProvider.resolveSeriesEpisode(creds, se.cmd, episode).catch(() => null);
-        return url ? [{ url, title: 'Play', behaviorHints: { notWebReady: true } }] : [];
+        return url ? [{ url, title: 'Play', behaviorHints: this.stalkerBehaviorHints(creds) }] : [];
     }
 
     /** Build a Stalker series meta: seasons/episodes from the portal + TMDB header. */
