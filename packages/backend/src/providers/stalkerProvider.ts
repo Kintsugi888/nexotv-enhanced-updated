@@ -17,15 +17,15 @@ export interface StalkerCreds { url: string; mac: string; }
 interface Session { endpoint: string; token: string; ts: number; }
 const sessions = new Map<string, Session>();
 
-function baseUrl(url: string) { return (url || '').trim().replace(/\/+$/, ''); }
+function baseUrl(url: string) { return (url || '').trim().replace(/\/+$/, '').replace(/\/(?:stalker_portal\/server\/load\.php|server\/load\.php|c\/portal\.php|portal\.php|c)$/i, '').replace(/\/+$/, ''); }
 function sessionKey(c: StalkerCreds) { return `${baseUrl(c.url)}|${c.mac}`; }
 
-function headers(mac: string, token?: string): Record<string, string> {
+function headers(mac: string, token: string | undefined, base: string): Record<string, string> {
     const h: Record<string, string> = {
         'User-Agent': UA,
         'X-User-Agent': X_UA,
-        'Cookie': `mac=${mac}; stb_lang=fr; timezone=Europe/Paris`,
-        'Accept': '*/*',
+        'Cookie': `mac=${mac}; stb_lang=en; timezone=Europe/London`,
+        'Referer': `${base}/c/`, 'Accept': '*/*',
     };
     if (token) h['Authorization'] = `Bearer ${token}`;
     return h;
@@ -36,7 +36,7 @@ async function getJson(url: string, h: Record<string, string>): Promise<any> {
     const timer = setTimeout(() => controller.abort(), env.FETCH_TIMEOUT_MS);
     try {
         const resp = await fetch(url, { headers: h, signal: controller.signal });
-        if (!resp.ok) return null;
+        if (!resp.ok) { log.warn('[STALKER] http status', resp.status, url); return null; }
         const txt = await resp.text();
         try { return JSON.parse(txt); } catch { return null; }
     } catch {
@@ -50,7 +50,7 @@ async function getJson(url: string, h: Record<string, string>): Promise<any> {
 async function handshake(creds: StalkerCreds): Promise<Session | null> {
     const base = baseUrl(creds.url);
     for (const path of PORTAL_PATHS) {
-        const data = await getJson(`${base}${path}?type=stb&action=handshake&token=&JsHttpRequest=1-xml`, headers(creds.mac));
+        const data = await getJson(`${base}${path}?type=stb&action=handshake&token=&JsHttpRequest=1-xml`, headers(creds.mac, undefined, base));
         const token = data?.js?.token;
         if (token) return { endpoint: path, token, ts: Date.now() };
     }
@@ -72,13 +72,13 @@ async function api(creds: StalkerCreds, query: string): Promise<any> {
     if (!s) return null;
     const base = baseUrl(creds.url);
     const url = `${base}${s.endpoint}?${query}&JsHttpRequest=1-xml`;
-    let data = await getJson(url, headers(creds.mac, s.token));
+    let data = await getJson(url, headers(creds.mac, s.token, base));
     if (data == null) {
         // token may have expired — re-handshake once
         sessions.delete(sessionKey(creds));
         s = await session(creds);
         if (!s) return null;
-        data = await getJson(url, headers(creds.mac, s.token));
+        data = await getJson(url, headers(creds.mac, s.token, base));
     }
     return data?.js ?? null;
 }
